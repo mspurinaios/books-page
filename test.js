@@ -2,7 +2,7 @@
 const {chromium,devices}=require('playwright'),http=require('http'),fs=require('fs'),assert=require('assert');
 const dir=__dirname+'/',S=fs.mkdtempSync(require('os').tmpdir()+'/books-');require('child_process').execFileSync('node',[dir+'make-preview.js',S+'/books-preview.html']);
 (async()=>{
- const srv=http.createServer((q,r)=>{const f=q.url==='/'?'index.html':q.url.slice(1);if(!fs.existsSync(dir+f)){r.writeHead(404);return r.end()}r.setHeader('content-type',f.endsWith('js')?'text/javascript':f.endsWith('css')?'text/css':'text/html');r.end(fs.readFileSync(dir+f))}).listen(0);
+ const srv=http.createServer((q,r)=>{const f=q.url.split('?')[0]==='/'?'index.html':q.url.split('?')[0].slice(1);if(!fs.existsSync(dir+f)){r.writeHead(404);return r.end()}r.setHeader('content-type',f.endsWith('js')?'text/javascript':f.endsWith('css')?'text/css':'text/html');r.end(fs.readFileSync(dir+f))}).listen(0);
  const url='http://localhost:'+srv.address().port+'/';
  const br=await chromium.launch(),ctx=await br.newContext({...devices['iPhone 13'],defaultBrowserType:undefined}),p=await ctx.newPage();
  const errs=[];p.setDefaultTimeout(4000);p.on('pageerror',e=>errs.push(e.message));p.on('console',m=>{if(m.type()==='error'&&!/Failed to load/.test(m.text()))errs.push(m.text())});
