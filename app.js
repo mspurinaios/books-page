@@ -18,6 +18,9 @@ const button = (text, onclick, className = '') => el('button', { type: 'button',
 const pad = (n) => String(n).padStart(2, '0');
 const today = () => { const d = new Date(); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`; };
 const nice = (iso) => new Date(iso + 'T12:00').toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
+// dateRead is a date, '' (not known) or 'old' (read before tracking began).
+const when = (d) => (d === 'old' ? 'before tracking' : nice(d));
+const rank = (d) => (d === 'old' ? '0' : d || '');
 const plain = (s) => (s || '').replace(/^(the|an?)\s+/i, '');
 const surname = (s) => (s || '').trim().split(/\s+/).pop();
 const find = (id) => Store.books().find((b) => b.id === id);
@@ -76,14 +79,14 @@ function library(books) {
 const text = (a, b) => a.localeCompare(b, 'en-GB', { sensitivity: 'base', numeric: true });
 const byTitle = (a, b) => text(plain(a.title), plain(b.title));
 const sorters = {
-  // Read books first, newest at the top; then undated ones, most recently added first.
-  date: (a, b) => (b.dateRead || '').localeCompare(a.dateRead || '') || (b.dateAdded || '').localeCompare(a.dateAdded || '') || byTitle(a, b),
+  // Dated books, newest first; then ones read before tracking; then the rest. Ties go to the most recently added.
+  date: (a, b) => rank(b.dateRead).localeCompare(rank(a.dateRead)) || (b.dateAdded || '').localeCompare(a.dateAdded || '') || byTitle(a, b),
   title: byTitle,
   author: (a, b) => text(surname(a.author), surname(b.author)) || text(a.author || '', b.author || '') || byTitle(a, b),
 };
 
 function row(b) {
-  const facts = [STATUSES[b.status] + (b.dateRead && b.status !== 'want' ? ' ' + nice(b.dateRead) : ''), TYPES[b.type]].filter(Boolean).join(' · ');
+  const facts = [STATUSES[b.status] + (b.dateRead && b.status !== 'want' ? ' ' + when(b.dateRead) : ''), TYPES[b.type]].filter(Boolean).join(' · ');
   const overall = Store.read(b, 'private.overall');
   return el('li', {},
     el('button', { type: 'button', className: 'row', onclick: () => openBook(b.id) },
@@ -96,6 +99,25 @@ function row(b) {
 }
 
 /* ---------- dialogs ---------- */
+// The date field plus its "before I started tracking" tick box.
+function dateRead(value) {
+  const date = el('input', { type: 'date', name: 'dateRead', value: value === 'old' ? '' : value, disabled: value === 'old' });
+  const old = el('input', { type: 'checkbox', name: 'old', checked: value === 'old' });
+  old.addEventListener('change', () => { date.disabled = old.checked; if (old.checked) date.value = ''; else date.value = today(); });
+  const label = el('span', {}, 'Date read');
+  const node = el('div', { className: 'pair' }, el('label', { className: 'field' }, label, date),
+    el('label', { className: 'chip' }, old, el('span', {}, 'Before I started tracking')));
+  return {
+    node,
+    get: () => (old.checked ? 'old' : date.value),
+    // Shown only for finished books; a newly finished one starts at today.
+    status(s) {
+      node.hidden = s !== 'read' && s !== 'dnf';
+      label.textContent = s === 'dnf' ? 'Date stopped' : 'Date read';
+      if (!node.hidden && !old.checked && !date.value) date.value = today();
+    },
+  };
+}
 const dialog = $('dialog');
 let onCancel = null;
 function show(form, cancel) {
@@ -155,6 +177,7 @@ function openAdd() {
     twin.hidden = !hit;
     if (hit) twin.textContent = `Already in your list: ${hit.title}, ${hit.author} (${STATUSES[hit.status]}).`;
   });
+  const read = dateRead('');
   const cancel = () => { if (!title.value.trim() || confirm('Discard this book?')) close(); };
   const form = el('form', { onsubmit: (e) => {
     e.preventDefault();
@@ -163,12 +186,14 @@ function openAdd() {
     const id = crypto.randomUUID();
     const done = status === 'read' || status === 'dnf';
     const book = { id, title: title.value.trim(), author: author.value.trim(), type: f.get('type'), status,
-      dateAdded: today(), dateRead: done ? today() : '', hallOfFame: false, private: {} };
+      dateAdded: today(), dateRead: done ? read.get() : '', hallOfFame: false, private: {} };
     close();
     Store.change({ add: book });
-    if (done) openBook(id); // straight on to your thoughts, and to correct the date
+    if (done) openBook(id); // straight on to your thoughts
   } }, bar('Add a book', cancel, 'Add'), field('Title', title), twin, field('Author', author),
-  radios('status', 'Status', STATUSES, 'want'), radios('type', 'Type', TYPES, 'fiction'));
+  radios('status', 'Status', STATUSES, 'want'), read.node, radios('type', 'Type', TYPES, 'fiction'));
+  form.addEventListener('change', (e) => { if (e.target.name === 'status') read.status(e.target.value); });
+  read.node.hidden = true;
   show(form, cancel);
   title.focus();
 }
@@ -181,11 +206,10 @@ function openBook(id, newStatus) {
   const start = { ...Object.fromEntries(PATHS.map((p) => [p, Store.read(b, p) ?? ''])), ...draft };
   if (newStatus) { start.status = newStatus; start.dateRead = today(); }
 
-  const date = el('input', { type: 'date', name: 'dateRead', value: start.dateRead });
-  const dateField = field('Date read', date);
+  const read = dateRead(start.dateRead);
   const values = () => {
     const f = new FormData(form);
-    return Object.fromEntries(PATHS.map((p) => [p, p === 'hallOfFame' ? f.has(p) : (f.get(p) ?? '')]));
+    return Object.fromEntries(PATHS.map((p) => [p, p === 'hallOfFame' ? f.has(p) : p === 'dateRead' ? read.get() : (f.get(p) ?? '')]));
   };
   const changed = () => {
     const now = values(), set = {};
@@ -206,8 +230,8 @@ function openBook(id, newStatus) {
   } }, bar(b.title, cancel, 'Save'),
   draft && el('p', { className: 'warn' }, 'Restored changes you hadn\'t saved. Cancel discards them.'),
   radios('status', 'Status', STATUSES, start.status),
-  el('div', { className: 'pair' }, dateField,
-    el('label', { className: 'chip fame-chip' }, el('input', { type: 'checkbox', name: 'hallOfFame', checked: !!start.hallOfFame }), el('span', {}, 'Hall of Fame'))),
+  read.node,
+  el('label', { className: 'chip fame-chip' }, el('input', { type: 'checkbox', name: 'hallOfFame', checked: !!start.hallOfFame }), el('span', {}, 'Hall of Fame')),
   ...Object.entries(BOXES).map(([k, label]) => field(label, area('private.' + k, start['private.' + k], k === 'overall' ? 3 : 2))),
   el('details', { open: !b.type }, el('summary', {}, 'Book details'),
     field('Title', el('input', { name: 'title', value: start.title, required: true })),
@@ -217,15 +241,13 @@ function openBook(id, newStatus) {
       if (confirm(`Remove "${b.title}" and all your notes on it?`)) { leave(); Store.change({ id, remove: true }); }
     }, 'danger')));
 
+  // Opening a finished book mustn't invent a date; only changing its status does.
   const refresh = () => {
     const s = values().status;
-    dateField.hidden = s === 'want' || s === 'reading';
-    dateField.firstChild.textContent = s === 'dnf' ? 'Date stopped' : 'Date read';
+    read.node.hidden = s !== 'read' && s !== 'dnf';
+    read.node.querySelector('.field span').textContent = s === 'dnf' ? 'Date stopped' : 'Date read';
   };
-  form.addEventListener('change', (e) => {
-    if (e.target.name === 'status' && ['read', 'dnf'].includes(e.target.value) && !date.value) date.value = today();
-    refresh();
-  });
+  form.addEventListener('change', (e) => { if (e.target.name === 'status') read.status(e.target.value); });
   for (const type of ['input', 'change']) form.addEventListener(type, () => Store.setDraft(id, values()));
   show(form, cancel);
   refresh();

@@ -55,6 +55,7 @@ fieldset { border: 0; padding: 0; margin-inline: 0; min-width: 0; }
 .chip span { display: flex; align-items: center; }
 .fame-chip input:checked + span { background: var(--fame); border-color: var(--fame); }
 .pair { display: flex; flex-wrap: wrap; align-items: flex-end; gap: .75rem; }
+input:disabled { opacity: .5; }
 summary { cursor: pointer; font-weight: 600; min-height: 2.75rem; display: list-item; padding-top: .6rem; }
 .danger { color: var(--warn); }
 .connect { max-width: 28rem; }

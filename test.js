@@ -44,6 +44,16 @@ const dir=__dirname+'/',S=fs.mkdtempSync(require('os').tmpdir()+'/books-');requi
  assert.equal(await p.inputValue('[name="private.structure"]'),'half written');await p.click('dialog >> text=Cancel');
  // missing file must not be recreated over
  const keep=file,n=puts;file=null;await p.evaluate(()=>dispatchEvent(new Event('online')));await p.waitForSelector('text=missing from GitHub');assert.equal(puts,n);file=keep;
+ // read-before-tracking option
+ await p.evaluate(()=>dispatchEvent(new Event('online')));await ok();
+ await p.click('#add');await p.fill('[name=title]','Long ago');await p.click('dialog >> text="Read"');await p.click('dialog >> text=Before I started tracking');
+ assert(await p.isDisabled('[name=dateRead]'));await p.click('dialog button[type=submit]');await p.waitForTimeout(300);await ok();
+ const old=()=>doc().books.find(b=>b.title==='Long ago');assert.equal(old().dateRead,'old');
+ assert(await p.isChecked('[name=old]'));await p.click('dialog >> text=Cancel');assert.match(await p.textContent('.list'),/Read before tracking/);
+ await p.click('.row:has-text("Long ago")');await p.click('dialog >> text=Before I started tracking');await p.fill('[name=dateRead]','2026-01-05');await p.click('dialog button[type=submit]');await p.waitForTimeout(300);await ok();assert.equal(old().dateRead,'2026-01-05');
+ // opening an undated finished book and saving must not invent a date
+ file=JSON.stringify({books:[...doc().books,{id:'u',title:'Undated',author:'A',type:'fiction',status:'read',dateRead:'',private:{}}]});sha++;
+ await p.evaluate(()=>dispatchEvent(new Event('online')));await p.click('.row:has-text("Undated")');assert.equal(await p.inputValue('[name=dateRead]'),'');await p.click('dialog button[type=submit]');assert.equal(doc().books.find(b=>b.id==='u').dateRead,'');
  // filters
  await p.evaluate(()=>dispatchEvent(new Event('online')));await ok();await p.selectOption('#pick-type','nonfiction');await p.waitForSelector('text=No books match');
  await p.click('#disconnect');assert.equal(await p.evaluate(()=>localStorage.length),0);
