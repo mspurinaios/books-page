@@ -1,0 +1,23 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; connect-src https://api.github.com; base-uri 'none'; form-action 'none'">
+<title>Books</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <h1>Books</h1>
+  <button id="add" class="primary" hidden>Add a book</button>
+</header>
+<main id="main"></main>
+<footer><span id="sync" role="status"></span> <button id="disconnect" class="link" hidden>Disconnect this device</button></footer>
+<dialog id="dialog"></dialog>
+<script src="store.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
