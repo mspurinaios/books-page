@@ -1,0 +1,51 @@
+// Tests the page against a pretend GitHub. Needs Playwright: node test.js
+const {chromium,devices}=require('playwright'),http=require('http'),fs=require('fs'),assert=require('assert');
+const dir=__dirname+'/',S=fs.mkdtempSync(require('os').tmpdir()+'/books-');require('child_process').execFileSync('node',[dir+'make-preview.js',S+'/books-preview.html']);
+(async()=>{
+ const srv=http.createServer((q,r)=>{const f=q.url==='/'?'index.html':q.url.slice(1);if(!fs.existsSync(dir+f)){r.writeHead(404);return r.end()}r.setHeader('content-type',f.endsWith('js')?'text/javascript':f.endsWith('css')?'text/css':'text/html');r.end(fs.readFileSync(dir+f))}).listen(0);
+ const url='http://localhost:'+srv.address().port+'/';
+ const br=await chromium.launch(),ctx=await br.newContext({...devices['iPhone 13'],defaultBrowserType:undefined}),p=await ctx.newPage();
+ const errs=[];p.setDefaultTimeout(4000);p.on('pageerror',e=>errs.push(e.message));p.on('console',m=>{if(m.type()==='error'&&!/Failed to load/.test(m.text()))errs.push(m.text())});
+ let dlg=true;p.on('dialog',d=>dlg?d.accept():d.dismiss());
+ // demo
+ await p.goto('file://'+S+'/books-preview.html');await p.screenshot({path:S+'/main.png',fullPage:true});
+ assert(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'sideways scroll');
+ await p.click('text=Finished');await p.waitForTimeout(100);await p.screenshot({path:S+'/book.png'});
+ await p.fill('[name="private.overall"]','Lovely');await p.click('dialog button[type=submit]');
+ assert.match(await p.textContent('.list li:first-child'),/Lamplighter.*Lovely/);
+ await p.click('#add');await p.screenshot({path:S+'/add.png'});await p.click('dialog >> text=Cancel');
+ // fake GitHub
+ let file=null,sha=0,priv=true,fail=false,sneak=null,puts=0;
+ await ctx.route('https://api.github.com/**',async r=>{const q=r.request(),h={'access-control-allow-origin':'*','access-control-allow-headers':'*','access-control-allow-methods':'*'};
+  const send=(s,b)=>r.fulfill({status:s,headers:h,json:b});
+  if(fail)return r.abort();if(q.method()==='OPTIONS')return r.fulfill({status:204,headers:h});
+  if(!q.url().includes('/contents/'))return send(200,{private:priv});
+  if(q.method()==='GET')return file===null?send(404,{}):send(200,{encoding:'base64',sha:'s'+sha,content:Buffer.from(file).toString('base64').replace(/(.{60})/g,'$1\n')});
+  const b=q.postDataJSON();if(sneak){sneak();sneak=null}
+  if(file!==null&&b.sha!=='s'+sha)return send(409,{});file=Buffer.from(b.content,'base64').toString();sha++;puts++;send(200,{})});
+ const doc=()=>JSON.parse(file),ok=()=>p.waitForFunction(()=>document.getElementById('sync').textContent==='Saved to GitHub');
+ await p.goto(url);priv=false;await p.fill('[name=repo]','me/x');await p.fill('[name=key]','k');await p.click('button[type=submit]');await p.waitForSelector('text=is public');
+ priv=true;await p.click('button[type=submit]');await p.waitForSelector('text=Reading now');await ok();
+ await p.click('#add');await p.fill('[name=title]','Café <b>x</b> ’n');await p.fill('[name=author]','Zoë Q');await p.click('dialog button[type=submit]');await p.waitForTimeout(200);await ok();
+ assert.equal(doc().books[0].title,'Café <b>x</b> ’n');
+ await p.click('.start');await p.waitForTimeout(200);await ok();assert.equal(doc().books[0].status,'reading');
+ // simultaneous edit elsewhere
+ sneak=()=>{const d=doc();d.books[0].private.misc='from Claude';d.books.push({id:'c',title:'Other',author:'A',type:'fiction',status:'want',private:{}});file=JSON.stringify(d);sha++};
+ await p.click('text=Add a note');await p.fill('textarea','my note');await p.click('dialog button[type=submit]');await p.waitForTimeout(400);await ok();
+ assert.match(doc().books[0].private.misc,/^from Claude\n\n\d+ \w+ \d{4}: my note$/);assert.equal(doc().books.length,2);
+ // same box clash keeps both
+ await p.click('.current .title');await p.fill('[name="private.prose"]','mine');sneak=()=>{const d=doc();d.books[0].private.prose='theirs';file=JSON.stringify(d);sha++};
+ await p.click('dialog button[type=submit]');await p.waitForTimeout(400);await ok();assert.match(doc().books[0].private.prose,/theirs[^]*mine/);
+ // offline, reload, recover
+ fail=true;await p.click('text=Add a note');await p.fill('textarea','on the tube');await p.click('dialog button[type=submit]');await p.waitForSelector('text=safe on this device');
+ await p.reload();await p.waitForSelector('text=safe on this device');fail=false;await p.evaluate(()=>dispatchEvent(new Event('online')));await ok();assert.match(doc().books[0].private.misc,/on the tube$/);
+ // draft survives reload
+ await p.click('.current .title');await p.fill('[name="private.structure"]','half written');await p.reload();await p.waitForSelector('.current .title');await p.click('.current .title');
+ assert.equal(await p.inputValue('[name="private.structure"]'),'half written');await p.click('dialog >> text=Cancel');
+ // missing file must not be recreated over
+ const keep=file,n=puts;file=null;await p.evaluate(()=>dispatchEvent(new Event('online')));await p.waitForSelector('text=missing from GitHub');assert.equal(puts,n);file=keep;
+ // filters
+ await p.evaluate(()=>dispatchEvent(new Event('online')));await ok();await p.selectOption('#pick-type','nonfiction');await p.waitForSelector('text=No books match');
+ await p.click('#disconnect');assert.equal(await p.evaluate(()=>localStorage.length),0);
+ assert.deepEqual(errs,[]);console.log('ALL PASSED');await br.close();srv.close();
+})().catch(e=>{console.error(e);process.exit(1)});

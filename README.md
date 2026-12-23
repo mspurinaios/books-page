@@ -5,3 +5,4 @@ A private reading log: a static page that keeps its data in a private GitHub rep
 - `store.js`: all loading and saving
 - `app.js`, `style.css`, `index.html`: the page
 - `make-preview.js`: builds a one-file preview with invented books
+- `test.js`: tests the page against a pretend GitHub
