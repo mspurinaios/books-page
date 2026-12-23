@@ -12,7 +12,7 @@ const dir=__dirname+'/',S=fs.mkdtempSync(require('os').tmpdir()+'/books-');requi
  assert(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'sideways scroll');
  await p.click('text=Finished');await p.waitForTimeout(100);await p.screenshot({path:S+'/book.png'});
  await p.fill('[name="private.overall"]','Lovely');await p.click('dialog button[type=submit]');
- assert.match(await p.textContent('.list li:first-child'),/Lamplighter.*Lovely/);
+ assert.match(await p.textContent('tbody tr:first-child'),/Lamplighter/);
  await p.click('#add');await p.screenshot({path:S+'/add.png'});await p.click('dialog >> text=Cancel');
  // fake GitHub
  let file=null,sha=0,priv=true,fail=false,sneak=null,puts=0;
@@ -28,7 +28,7 @@ const dir=__dirname+'/',S=fs.mkdtempSync(require('os').tmpdir()+'/books-');requi
  priv=true;await p.click('button[type=submit]');await p.waitForSelector('text=Reading now');await ok();
  await p.click('#add');await p.fill('[name=title]','Café <b>x</b> ’n');await p.fill('[name=author]','Zoë Q');await p.click('dialog button[type=submit]');await p.waitForTimeout(200);await ok();
  assert.equal(doc().books[0].title,'Café <b>x</b> ’n');
- await p.click('.start');await p.waitForTimeout(200);await ok();assert.equal(doc().books[0].status,'reading');
+ await p.click('.name >> text=Café');await p.click('dialog >> text="Reading"');await p.click('dialog button[type=submit]');await p.waitForTimeout(200);await ok();assert.equal(doc().books[0].status,'reading');
  // simultaneous edit elsewhere
  sneak=()=>{const d=doc();d.books[0].private.misc='from Claude';d.books.push({id:'c',title:'Other',author:'A',type:'fiction',status:'want',private:{}});file=JSON.stringify(d);sha++};
  await p.click('text=Add a note');await p.fill('textarea','my note');await p.click('dialog button[type=submit]');await p.waitForTimeout(400);await ok();
@@ -49,13 +49,25 @@ const dir=__dirname+'/',S=fs.mkdtempSync(require('os').tmpdir()+'/books-');requi
  await p.click('#add');await p.fill('[name=title]','Long ago');await p.click('dialog >> text="Read"');await p.click('dialog >> text=Before I started tracking');
  assert(await p.isDisabled('[name=dateRead]'));await p.click('dialog button[type=submit]');await p.waitForTimeout(300);await ok();
  const old=()=>doc().books.find(b=>b.title==='Long ago');assert.equal(old().dateRead,'old');
- assert(await p.isChecked('[name=old]'));await p.click('dialog >> text=Cancel');assert.match(await p.textContent('.list'),/Read before tracking/);
- await p.click('.row:has-text("Long ago")');await p.click('dialog >> text=Before I started tracking');await p.fill('[name=dateRead]','2026-01-05');await p.click('dialog button[type=submit]');await p.waitForTimeout(300);await ok();assert.equal(old().dateRead,'2026-01-05');
+ assert(await p.isChecked('[name=old]'));await p.click('dialog >> text=Cancel');assert.match(await p.textContent('tbody'),/Before tracking/);
+ await p.click('.name >> text=Long ago');await p.click('dialog >> text=Before I started tracking');await p.fill('[name=dateRead]','2026-01-05');await p.click('dialog button[type=submit]');await p.waitForTimeout(300);await ok();assert.equal(old().dateRead,'2026-01-05');
  // opening an undated finished book and saving must not invent a date
  file=JSON.stringify({books:[...doc().books,{id:'u',title:'Undated',author:'A',type:'fiction',status:'read',dateRead:'',private:{}}]});sha++;
- await p.evaluate(()=>dispatchEvent(new Event('online')));await p.click('.row:has-text("Undated")');assert.equal(await p.inputValue('[name=dateRead]'),'');await p.click('dialog button[type=submit]');assert.equal(doc().books.find(b=>b.id==='u').dateRead,'');
+ await p.evaluate(()=>dispatchEvent(new Event('online')));await p.click('.name >> text=Undated');assert.equal(await p.inputValue('[name=dateRead]'),'');await p.click('dialog button[type=submit]');assert.equal(doc().books.find(b=>b.id==='u').dateRead,'');
+ // filters, search and sorting on the made-up books
+ {const q=await br.newPage({viewport:{width:360,height:800}});q.on('pageerror',e=>errs.push(e.message));await q.goto('file://'+S+'/books-preview.html');
+ const titles=()=>q.$$eval('.name',n=>n.map(e=>e.textContent));
+ assert(await q.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'sideways scroll at 360');
+ const byDate=await titles();assert.equal(byDate[0],'A Short Walk to Winter');
+ await q.click('#sort-date');const rev=await titles();assert.equal(rev[0],'How Joints Hold');assert.equal(rev[3],'A Short Walk to Winter');assert.equal(rev.length,7);
+ await q.click('#sort-title');const az=await titles();await q.click('#sort-title');assert.deepEqual(await titles(),[...az].reverse());
+ await q.click('#status-read');await q.click('#type-fiction');assert.deepEqual(await titles(),['A Short Walk to Winter']);
+ await q.click('#type-all');assert.equal((await titles()).length,3);await q.click('#status-all');
+ await q.fill('#search','harbour');assert.deepEqual(await titles(),["The Lamplighter's Ledger"]);
+ await q.fill('#search','');await q.type('#search','lind');assert.deepEqual(await titles(),['How Joints Hold']);assert.equal(await q.evaluate(()=>document.activeElement.id),'search');
+ await q.close();}
  // filters
- await p.evaluate(()=>dispatchEvent(new Event('online')));await ok();await p.selectOption('#pick-type','nonfiction');await p.waitForSelector('text=No books match');
+ await p.evaluate(()=>dispatchEvent(new Event('online')));await ok();await p.click('#type-nonfiction');await p.waitForSelector('text=No books match');await p.click('#type-all');
  await p.click('#disconnect');assert.equal(await p.evaluate(()=>localStorage.length),0);
  assert.deepEqual(errs,[]);console.log('ALL PASSED');await br.close();srv.close();
 })().catch(e=>{console.error(e);process.exit(1)});

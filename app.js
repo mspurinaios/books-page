@@ -2,7 +2,7 @@
 const TYPES = { fiction: 'Fiction', narrative: 'Narrative non-fiction', nonfiction: 'Non-fiction' };
 const STATUSES = { want: 'Want to read', reading: 'Reading', read: 'Read', dnf: 'Did not finish' };
 const BOXES = { overall: 'Overall reaction', content: 'Content', prose: 'Prose', structure: 'Structure', misc: 'Misc' };
-const view = { status: 'all', type: 'all', fame: false, sort: 'date' };
+const view = { status: 'all', type: 'all', fame: false, q: '', sort: 'date', desc: true };
 
 const $ = (id) => document.getElementById(id);
 // Text only ever goes in as text, never as HTML, so a note can't run code.
@@ -32,12 +32,16 @@ function render() {
   if (Store.isDemo()) $('disconnect').hidden = true;
   if (!Store.connected()) { main.replaceChildren(connectForm()); return; }
   const all = Store.books();
-  main.replaceChildren(current(all.filter((b) => b.status === 'reading')), library(all.filter((b) => b.status !== 'reading')));
+  // A save finishing mustn't throw you out of the search box.
+  const typing = document.activeElement?.id === 'search' && !dialog.open;
+  const caret = typing && document.activeElement.selectionStart;
+  main.replaceChildren(current(all.filter((b) => b.status === 'reading')), library(all));
+  if (typing) { $('search').focus(); $('search').setSelectionRange(caret, caret); }
 }
 
 function current(books) {
   const section = el('section', { className: 'current' }, el('h2', {}, 'Reading now'));
-  if (!books.length) section.append(el('p', { className: 'quiet' }, 'Nothing at the moment. Press Start on a book you want to read, or add one.'));
+  if (!books.length) section.append(el('p', { className: 'quiet' }, 'Nothing at the moment. Open a book and set it to Reading, or add one.'));
   for (const b of books) {
     section.append(el('article', {},
       el('button', { type: 'button', className: 'title', onclick: () => openBook(b.id) }, b.title),
@@ -50,52 +54,99 @@ function current(books) {
   return section;
 }
 
-function library(books) {
-  const byType = books.filter((b) => (view.type === 'all' || (b.type || '') === view.type) && (!view.fame || b.hallOfFame));
-  const chips = el('div', { className: 'chips', role: 'group', 'aria-label': 'Filter' });
-  for (const [key, label] of [['all', 'All'], ...Object.entries(STATUSES).filter(([k]) => k !== 'reading')]) {
-    const n = key === 'all' ? byType.length : byType.filter((b) => b.status === key).length;
-    chips.append(el('button', { type: 'button', 'aria-pressed': view.status === key, onclick: () => { view.status = key; render(); } },
-      label + ' ', el('span', {}, n)));
-  }
-  chips.append(el('button', { type: 'button', 'aria-pressed': view.fame, onclick: () => { view.fame = !view.fame; render(); } }, 'Hall of Fame'));
-  const choose = (name, label, options) => {
-    const s = el('select', { id: 'pick-' + name, 'aria-label': label, onchange: () => { view[name] = s.value; render(); $('pick-' + name).focus(); } });
-    for (const [v, t] of options) s.append(el('option', { value: v, selected: view[name] === v }, t));
-    return s;
-  };
-  const unset = books.some((b) => !b.type) || view.type === '' ? [['', 'Type not set']] : [];
-  const tools = el('div', { className: 'tools' },
-    choose('type', 'Type of book', [['all', 'All types'], ...Object.entries(TYPES), ...unset]),
-    choose('sort', 'Sort by', [['date', 'Date read'], ['title', 'Title A–Z'], ['author', 'Author A–Z']]));
-
-  const shown = byType.filter((b) => view.status === 'all' || b.status === view.status).sort(sorters[view.sort]);
-  const list = el('ul', { className: 'list' });
-  for (const b of shown) list.append(row(b));
-  return el('section', {}, el('h2', {}, 'My books'), chips, tools,
-    shown.length ? list : el('p', { className: 'quiet empty' }, books.length ? 'No books match these filters.' : 'No books yet. Add your first one.'));
-}
-
+// What each column sorts by, and which way round the first click goes.
+const COLUMNS = {
+  title: { label: 'Title', cmp: (a, b) => byTitle(a, b) },
+  author: { label: 'Author', cmp: (a, b) => text(surname(a.author), surname(b.author)) || text(a.author || '', b.author || '') },
+  status: { label: 'Status', cmp: (a, b) => order(STATUSES, a.status) - order(STATUSES, b.status) },
+  type: { label: 'Type', cmp: (a, b) => order(TYPES, a.type) - order(TYPES, b.type) },
+  date: { label: 'Read date', short: 'Read', desc: true, cmp: (a, b) => rank(shownDate(a)).localeCompare(rank(shownDate(b))), blank: (b) => !shownDate(b) },
+};
+const order = (list, key) => Object.keys(list).indexOf(key);
+const shownDate = (b) => (b.status === 'read' || b.status === 'dnf' ? b.dateRead || '' : '');
 const text = (a, b) => a.localeCompare(b, 'en-GB', { sensitivity: 'base', numeric: true });
 const byTitle = (a, b) => text(plain(a.title), plain(b.title));
-const sorters = {
-  // Dated books, newest first; then ones read before tracking; then the rest. Ties go to the most recently added.
-  date: (a, b) => rank(b.dateRead).localeCompare(rank(a.dateRead)) || (b.dateAdded || '').localeCompare(a.dateAdded || '') || byTitle(a, b),
-  title: byTitle,
-  author: (a, b) => text(surname(a.author), surname(b.author)) || text(a.author || '', b.author || '') || byTitle(a, b),
-};
+function compare(a, b) {
+  const col = COLUMNS[view.sort];
+  // Books with no date stay at the bottom whichever way round you sort.
+  const gap = col.blank ? col.blank(a) - col.blank(b) : 0;
+  return gap || col.cmp(a, b) * (view.desc ? -1 : 1) || (b.dateAdded || '').localeCompare(a.dateAdded || '') || byTitle(a, b);
+}
+
+// Ignore case and accents, so "carre" finds "Carré".
+const fold = (s) => (s || '').normalize('NFD').replace(/\p{M}/gu, '').replace(/[’‘]/g, "'").toLowerCase();
+function matches(b) {
+  const words = fold(view.q).split(/\s+/).filter(Boolean);
+  const all = fold([b.title, b.author, ...Object.values(b.private || {})].join(' '));
+  return words.every((w) => all.includes(w));
+}
+
+function library(books) {
+  const search = el('input', { type: 'search', id: 'search', value: view.q, placeholder: 'Search titles, authors, notes', 'aria-label': 'Search', autocomplete: 'off' });
+  const results = el('div');
+  search.addEventListener('input', () => { view.q = search.value; draw(); });
+
+  // Redraws only what's under the search box, so typing is never interrupted.
+  function draw() {
+    const found = books.filter((b) => matches(b) && (!view.fame || b.hallOfFame));
+    const is = (name, b) => view[name] === 'all' || b[name] === view[name];
+    // Each row of filters counts what you'd get by pressing it, given the other row.
+    const chips = (name, other, label, options) => {
+      const group = el('div', { className: 'chips', role: 'group', 'aria-label': label });
+      const words = (key) => (key === 'all' ? both(name === 'type' ? 'All types' : 'All', 'All') : both(options[key], name === 'status' && key === 'reading' ? 'Reading' : SHORT[name][key]));
+      for (const key of ['all', ...Object.keys(options)]) {
+        const n = found.filter((b) => is(other, b) && (key === 'all' || b[name] === key)).length;
+        group.append(el('button', { type: 'button', id: `${name}-${key}`, 'aria-pressed': view[name] === key,
+          onclick: () => { view[name] = key; draw(); $(`${name}-${key}`).focus(); } }, ...words(key), ' ', el('span', { className: 'count' }, n)));
+      }
+      return group;
+    };
+    const statuses = chips('status', 'type', 'Status', STATUSES);
+    statuses.append(el('button', { type: 'button', id: 'fame', 'aria-pressed': view.fame, onclick: () => { view.fame = !view.fame; draw(); $('fame').focus(); } }, ...both('Hall of Fame', '★ Fame')));
+    const shown = found.filter((b) => is('status', b) && is('type', b)).sort(compare);
+    results.replaceChildren(statuses, chips('type', 'status', 'Type of book', TYPES),
+      shown.length ? table(shown, draw) : el('p', { className: 'quiet empty' }, books.length ? 'No books match.' : 'No books yet. Add your first one.'));
+  }
+  draw();
+  return el('section', {}, el('h2', {}, 'My books'), search, results);
+}
+
+// Phones get shorter words, so five columns fit.
+const SHORT = { status: { want: 'Want', reading: 'Now', read: 'Read', dnf: 'DNF' }, type: { fiction: 'Fic', narrative: 'Narr NF', nonfiction: 'NF' } };
+const both = (long, short) => [el('span', { className: 'wide' }, long), el('span', { className: 'narrow' }, short)];
+
+function table(books, draw) {
+  const head = el('tr');
+  for (const [key, col] of Object.entries(COLUMNS)) {
+    const on = view.sort === key;
+    const th = el('th', { className: 'c-' + key, scope: 'col' },
+      el('button', { type: 'button', id: 'sort-' + key, onclick: () => {
+        view.desc = on ? !view.desc : !!col.desc;
+        view.sort = key;
+        draw();
+        $('sort-' + key).focus();
+      } }, ...(col.short ? both(col.label, col.short) : [col.label]), el('span', { className: 'arrow', 'aria-hidden': 'true' }, on ? (view.desc ? '▼' : '▲') : '')));
+    if (on) th.setAttribute('aria-sort', view.desc ? 'descending' : 'ascending');
+    head.append(th);
+  }
+  const body = el('tbody');
+  for (const b of books) body.append(row(b));
+  return el('table', {}, el('thead', {}, head), body);
+}
 
 function row(b) {
-  const facts = [STATUSES[b.status] + (b.dateRead && b.status !== 'want' ? ' ' + when(b.dateRead) : ''), TYPES[b.type]].filter(Boolean).join(' · ');
-  const overall = Store.read(b, 'private.overall');
-  return el('li', {},
-    el('button', { type: 'button', className: 'row', onclick: () => openBook(b.id) },
-      el('span', { className: 'title' }, b.title),
-      b.hallOfFame && el('span', { className: 'fame' }, 'Hall of Fame'),
-      el('span', { className: 'author' }, b.author),
-      overall && el('span', { className: 'reaction' }, overall),
-      el('span', { className: 'facts' }, facts)),
-    b.status === 'want' && button('Start', () => Store.change({ id: b.id, set: { status: { from: 'want', to: 'reading' } } }), 'start'));
+  const d = shownDate(b);
+  const date = !d ? ['–'] : d === 'old' ? both('Before tracking', 'Earlier')
+    : both(nice(d), new Date(d + 'T12:00').toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: '2-digit' }));
+  const type = TYPES[b.type];
+  // The whole row opens the book; the title is the button for keyboards and screen readers.
+  return el('tr', { onclick: () => openBook(b.id) },
+    el('td', {}, el('button', { type: 'button', className: 'name' }, b.title),
+      b.hallOfFame && el('span', { className: 'fame', title: 'Hall of Fame', 'aria-label': 'Hall of Fame' }, ' ★')),
+    el('td', {}, b.author),
+    el('td', {}, ...both(STATUSES[b.status], SHORT.status[b.status])),
+    el('td', {}, ...(type ? both(type, SHORT.type[b.type]) : ['–'])),
+    el('td', {}, ...date));
 }
 
 /* ---------- dialogs ---------- */
