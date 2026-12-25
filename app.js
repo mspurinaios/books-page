@@ -1,6 +1,6 @@
 'use strict';
 const TYPES = { fiction: 'Fiction', narrative: 'Narrative non-fiction', nonfiction: 'Non-fiction' };
-const STATUSES = { want: 'Want to read', reading: 'Reading', read: 'Read', dnf: 'Did not finish' };
+const STATUSES = { want: 'Want to read', reading: 'Reading', read: 'Read', dnf: 'Did not finish', researched: 'Researched' };
 const BOXES = { overall: 'Overall reaction', content: 'Content', prose: 'Prose', structure: 'Structure', misc: 'Misc' };
 const view = { status: 'all', type: 'all', fame: false, q: '', sort: 'date', desc: true };
 
@@ -89,13 +89,15 @@ function library(books) {
   // Redraws only what's under the search box, so typing is never interrupted.
   function draw() {
     const found = books.filter((b) => matches(b) && (!view.fame || b.hallOfFame));
-    const is = (name, b) => view[name] === 'all' || b[name] === view[name];
+    // Researched books aren't on my list, so "All" leaves them out unless I'm searching.
+    const is = (name, b) => (view[name] !== 'all' ? b[name] === view[name]
+      : name !== 'status' || b.status !== 'researched' || !!view.q.trim());
     // Each row of filters counts what you'd get by pressing it, given the other row.
     const chips = (name, other, label, options) => {
       const group = el('div', { className: 'chips', role: 'group', 'aria-label': label });
       const words = (key) => (key === 'all' ? both(name === 'type' ? 'All types' : 'All', 'All') : both(options[key], name === 'status' && key === 'reading' ? 'Reading' : SHORT[name][key]));
       for (const key of ['all', ...Object.keys(options)]) {
-        const n = found.filter((b) => is(other, b) && (key === 'all' || b[name] === key)).length;
+        const n = found.filter((b) => is(other, b) && (key === 'all' ? name !== 'status' || b.status !== 'researched' || !!view.q.trim() : b[name] === key)).length;
         group.append(el('button', { type: 'button', id: `${name}-${key}`, 'aria-pressed': view[name] === key,
           onclick: () => { view[name] = key; draw(); $(`${name}-${key}`).focus(); } }, ...words(key), ' ', el('span', { className: 'count' }, n)));
       }
@@ -112,7 +114,7 @@ function library(books) {
 }
 
 // Phones get shorter words, so five columns fit.
-const SHORT = { status: { want: 'Want', reading: 'Now', read: 'Read', dnf: 'DNF' }, type: { fiction: 'Fic', narrative: 'Narr NF', nonfiction: 'NF' } };
+const SHORT = { status: { want: 'Want', reading: 'Now', read: 'Read', dnf: 'DNF', researched: 'Res.' }, type: { fiction: 'Fic', narrative: 'Narr NF', nonfiction: 'NF' } };
 const both = (long, short) => [el('span', { className: 'wide' }, long), el('span', { className: 'narrow' }, short)];
 
 function table(books, draw) {
@@ -150,6 +152,31 @@ function row(b) {
 }
 
 /* ---------- dialogs ---------- */
+// Facts and Claude's research: read-only here, and kept apart from my own comments.
+function about(b) {
+  const r = b.research || {};
+  const line = (label, words) => words && el('p', {}, el('strong', {}, label + ': '), words);
+  const asked = () => !!find(b.id)?.researchRequested;
+  const ask = button('', () => {
+    const was = find(b.id)?.researchRequested || '';
+    Store.change({ id: b.id, set: { researchRequested: { from: was, to: was ? '' : today() } } });
+    label();
+  });
+  const note = el('p', { className: 'quiet' });
+  function label() {
+    ask.textContent = asked() ? 'Cancel request' : b.research ? 'Research again' : 'Ask for research';
+    note.textContent = asked() ? 'Research requested. It\'s picked up overnight.' : '';
+  }
+  label();
+  return el('section', { className: 'about' },
+    b.synopsis && el('h3', {}, 'Synopsis'), b.synopsis && el('p', { className: 'synopsis' }, b.synopsis),
+    line('Length', b.wordCount && 'about ' + b.wordCount.toLocaleString('en-GB') + ' words'),
+    b.research && el('h3', {}, "Claude's research"),
+    line('Will you like it?', r.liking && r.liking + (r.why ? '. ' + r.why : '')),
+    line('About', r.about), line('Style', r.style), line('Format', r.format),
+    el('div', { className: 'actions' }, ask), note);
+}
+
 // The date field plus its "before I started tracking" tick box.
 function dateRead(value) {
   const date = el('input', { type: 'date', name: 'dateRead', value: value === 'old' ? '' : value, disabled: value === 'old' });
@@ -273,6 +300,9 @@ function openBook(id, newStatus) {
   const leave = () => { Store.setDraft(id, null); close(); };
   const cancel = () => { if (!Object.keys(changed()).length || confirm('Discard your changes to this book?')) leave(); };
 
+  const boxes = Object.entries(BOXES).map(([k, label]) => field(label, area('private.' + k, start['private.' + k], k === 'overall' ? 3 : 2)));
+  // Before reading, what the book is comes first; afterwards, what I thought of it.
+  const unread = b.status === 'want' || b.status === 'researched';
   const form = el('form', { onsubmit: (e) => {
     e.preventDefault();
     const set = changed();
@@ -283,7 +313,7 @@ function openBook(id, newStatus) {
   radios('status', 'Status', STATUSES, start.status),
   read.node,
   el('label', { className: 'chip fame-chip' }, el('input', { type: 'checkbox', name: 'hallOfFame', checked: !!start.hallOfFame }), el('span', {}, 'Hall of Fame')),
-  ...Object.entries(BOXES).map(([k, label]) => field(label, area('private.' + k, start['private.' + k], k === 'overall' ? 3 : 2))),
+  ...(unread ? [about(b), ...boxes] : [...boxes, about(b)]),
   el('details', { open: !b.type }, el('summary', {}, 'Book details'),
     field('Title', el('input', { name: 'title', value: start.title, required: true })),
     field('Author', el('input', { name: 'author', value: start.author })),

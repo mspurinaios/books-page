@@ -40,6 +40,9 @@ tbody tr { cursor: pointer; }
 tbody tr:hover { background: var(--card); }
 .c-title { width: 34%; } .c-author { width: 22%; } .c-status { width: 14%; } .c-type { width: 15%; } .c-date { width: 15%; }
 .fame { color: var(--fame); }
+.about h3 { font-size: 1rem; margin: 1rem 0 .3rem; }
+.about p { margin-top: .4rem; }
+.synopsis { white-space: pre-line; }
 .narrow { display: none; }
 .empty { padding: 1rem 0; }
 

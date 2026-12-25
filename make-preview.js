@@ -14,7 +14,7 @@ const demo = { books: [
 ] };
 const html = get('index.html')
   .replace(/<meta http-equiv="Content-Security-Policy"[^>]*>\n/, '')
-  .replace('<link rel="stylesheet" href="style.css?v=2">', () => `<style>${get('style.css')}</style>`)
-  .replace('<script src="store.js?v=2"></script>', () => `<script>window.DEMO=${JSON.stringify(demo)}</script><script>${get('store.js')}</script>`)
-  .replace('<script src="app.js?v=2"></script>', () => `<script>${get('app.js')}</script>`);
+  .replace('<link rel="stylesheet" href="style.css?v=3">', () => `<style>${get('style.css')}</style>`)
+  .replace('<script src="store.js?v=3"></script>', () => `<script>window.DEMO=${JSON.stringify(demo)}</script><script>${get('store.js')}</script>`)
+  .replace('<script src="app.js?v=3"></script>', () => `<script>${get('app.js')}</script>`);
 fs.writeFileSync(process.argv[2], html);
