@@ -174,6 +174,8 @@ function about(b) {
     b.research && el('h3', {}, "Claude's research"),
     line('Will you like it?', r.liking && r.liking + (r.why ? '. ' + r.why : '')),
     line('About', r.about), line('Style', r.style), line('Format', r.format),
+    b.lessons?.length && el('h3', {}, 'What it can teach'),
+    ...(b.lessons || []).map((l) => line(l.goal, l.note)),
     el('div', { className: 'actions' }, ask), note);
 }
 

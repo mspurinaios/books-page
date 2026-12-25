@@ -68,11 +68,12 @@ const dir=__dirname+'/',S=fs.mkdtempSync(require('os').tmpdir()+'/books-');requi
  await q.close();}
  // researched books and research requests
  {await p.evaluate(()=>dispatchEvent(new Event('online')));await ok();
- file=JSON.stringify({books:[...doc().books,{id:'r',title:'Zed Researched',author:'Q',type:'fiction',status:'researched',dateRead:'',private:{},synopsis:'A <i>blurb</i>',wordCount:95000,research:{liking:'Maybe',why:'Because',about:'spies',style:'plain',format:'first person'}}]});sha++;
+ file=JSON.stringify({books:[...doc().books,{id:'r',title:'Zed Researched',author:'Q',type:'fiction',status:'researched',dateRead:'',private:{},synopsis:'A <i>blurb</i>',wordCount:95000,research:{liking:'Maybe',why:'Because',about:'spies',style:'plain',format:'first person'},lessons:[{goal:'Dialogue',note:'Shows it well'}]}]});sha++;
  await p.evaluate(()=>dispatchEvent(new Event('online')));await p.waitForSelector('#status-researched:has-text("1")');
  assert.equal(await p.locator('.name >> text=Zed Researched').count(),0);
  await p.fill('#search','zed');await p.click('.name >> text=Zed Researched');
  assert.match(await p.textContent('.about'),/A <i>blurb<\/i>.*95,000 words.*Maybe\. Because.*first person/s);
+ assert.match(await p.textContent('.about'),/What it can teachDialogue: Shows it well/);
  await p.click('dialog >> text=Research again');await p.waitForTimeout(300);await ok();assert(doc().books.find(b=>b.id==='r').researchRequested);
  await p.click('dialog >> text=Cancel request');await p.waitForTimeout(300);await ok();assert.equal(doc().books.find(b=>b.id==='r').researchRequested,'');
  await p.click('dialog .bar >> text=Cancel');await p.fill('#search','');
