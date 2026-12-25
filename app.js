@@ -35,7 +35,8 @@ function render() {
   // A save finishing mustn't throw you out of the search box.
   const typing = document.activeElement?.id === 'search' && !dialog.open;
   const caret = typing && document.activeElement.selectionStart;
-  main.replaceChildren(current(all.filter((b) => b.status === 'reading')), library(all));
+  const next = all.filter(isNext).sort(byTitle);
+  main.replaceChildren(current(all.filter((b) => b.status === 'reading')), ...(next.length ? [upNext(next)] : []), library(all));
   if (typing) { $('search').focus(); $('search').setSelectionRange(caret, caret); }
 }
 
@@ -53,6 +54,13 @@ function current(books) {
   }
   return section;
 }
+
+// A shortlist within Want to read; a book leaves it when its status changes.
+const isNext = (b) => b.status === 'want' && !!b.upNext;
+const upNext = (books) => el('section', { className: 'next' }, el('h2', {}, 'Up next'),
+  el('ul', {}, ...books.map((b) => el('li', {},
+    el('button', { type: 'button', className: 'name', onclick: () => openBook(b.id) }, b.title),
+    el('span', { className: 'quiet' }, ' ' + (b.author || ''))))));
 
 // What each column sorts by, and which way round the first click goes.
 const COLUMNS = {
@@ -278,7 +286,8 @@ function openAdd() {
   title.focus();
 }
 
-const PATHS = ['title', 'author', 'type', 'status', 'dateRead', 'hallOfFame', ...Object.keys(BOXES).map((k) => 'private.' + k)];
+const TICKS = ['hallOfFame', 'upNext'];
+const PATHS = ['title', 'author', 'type', 'status', 'dateRead', 'hallOfFame', 'upNext', ...Object.keys(BOXES).map((k) => 'private.' + k)];
 function openBook(id, newStatus) {
   const b = find(id);
   if (!b) return;
@@ -289,12 +298,12 @@ function openBook(id, newStatus) {
   const read = dateRead(start.dateRead);
   const values = () => {
     const f = new FormData(form);
-    return Object.fromEntries(PATHS.map((p) => [p, p === 'hallOfFame' ? f.has(p) : p === 'dateRead' ? read.get() : (f.get(p) ?? '')]));
+    return Object.fromEntries(PATHS.map((p) => [p, p === 'upNext' ? f.has(p) && f.get('status') === 'want' : p === 'hallOfFame' ? f.has(p) : p === 'dateRead' ? read.get() : (f.get(p) ?? '')]));
   };
   const changed = () => {
     const now = values(), set = {};
     for (const p of PATHS) {
-      const from = Store.read(b, p) ?? (p === 'hallOfFame' ? false : '');
+      const from = Store.read(b, p) ?? (TICKS.includes(p) ? false : '');
       if (now[p] !== from) set[p] = { from, to: now[p] };
     }
     return set;
@@ -305,6 +314,7 @@ function openBook(id, newStatus) {
   const boxes = Object.entries(BOXES).map(([k, label]) => field(label, area('private.' + k, start['private.' + k], k === 'overall' ? 3 : 2)));
   // Before reading, what the book is comes first; afterwards, what I thought of it.
   const unread = b.status === 'want' || b.status === 'researched';
+  const next = el('label', { className: 'chip next-chip' }, el('input', { type: 'checkbox', name: 'upNext', checked: !!start.upNext }), el('span', {}, 'Up next'));
   const form = el('form', { onsubmit: (e) => {
     e.preventDefault();
     const set = changed();
@@ -313,6 +323,7 @@ function openBook(id, newStatus) {
   } }, bar(b.title, cancel, 'Save'),
   draft && el('p', { className: 'warn' }, 'Restored changes you hadn\'t saved. Cancel discards them.'),
   radios('status', 'Status', STATUSES, start.status),
+  next,
   read.node,
   el('label', { className: 'chip fame-chip' }, el('input', { type: 'checkbox', name: 'hallOfFame', checked: !!start.hallOfFame }), el('span', {}, 'Hall of Fame')),
   ...(unread ? [about(b), ...boxes] : [...boxes, about(b)]),
@@ -327,10 +338,11 @@ function openBook(id, newStatus) {
   // Opening a finished book mustn't invent a date; only changing its status does.
   const refresh = () => {
     const s = values().status;
+    next.hidden = s !== 'want';
     read.node.hidden = s !== 'read' && s !== 'dnf';
     read.node.querySelector('.field span').textContent = s === 'dnf' ? 'Date stopped' : 'Date read';
   };
-  form.addEventListener('change', (e) => { if (e.target.name === 'status') read.status(e.target.value); });
+  form.addEventListener('change', (e) => { if (e.target.name === 'status') { read.status(e.target.value); next.hidden = e.target.value !== 'want'; } });
   for (const type of ['input', 'change']) form.addEventListener(type, () => Store.setDraft(id, values()));
   show(form, cancel);
   refresh();

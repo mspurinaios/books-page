@@ -56,7 +56,7 @@ const dir=__dirname+'/',S=fs.mkdtempSync(require('os').tmpdir()+'/books-');requi
  await p.evaluate(()=>dispatchEvent(new Event('online')));await p.click('.name >> text=Undated');assert.equal(await p.inputValue('[name=dateRead]'),'');await p.click('dialog button[type=submit]');assert.equal(doc().books.find(b=>b.id==='u').dateRead,'');
  // filters, search and sorting on the made-up books
  {const q=await br.newPage({viewport:{width:360,height:800}});q.on('pageerror',e=>errs.push(e.message));await q.goto('file://'+S+'/books-preview.html');
- const titles=()=>q.$$eval('.name',n=>n.map(e=>e.textContent));
+ const titles=()=>q.$$eval('tbody .name',n=>n.map(e=>e.textContent));
  assert(await q.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'sideways scroll at 360');
  const byDate=await titles();assert.equal(byDate[0],'A Short Walk to Winter');
  await q.click('#sort-date');const rev=await titles();assert.equal(rev[0],'How Joints Hold');assert.equal(rev[3],'A Short Walk to Winter');assert.equal(rev.length,7);
@@ -78,6 +78,14 @@ const dir=__dirname+'/',S=fs.mkdtempSync(require('os').tmpdir()+'/books-');requi
  await p.click('dialog >> text=Cancel request');await p.waitForTimeout(300);await ok();assert.equal(doc().books.find(b=>b.id==='r').researchRequested,'');
  await p.click('dialog .bar >> text=Cancel');await p.fill('#search','');
  await p.click('#status-researched');assert.equal(await p.locator('.name').count(),1);await p.click('#status-all');}
+ // up next: a shortlist within Want to read, cleared when the status changes
+ {const byId=()=>doc().books.find(b=>b.id==='n');file=JSON.stringify({books:[...doc().books,{id:'n',title:'Nextish',author:'Q',type:'fiction',status:'want',dateRead:'',private:{}}]});sha++;
+ await p.evaluate(()=>dispatchEvent(new Event('online')));await p.waitForSelector('.name >> text=Nextish');assert.equal(await p.locator('.next').count(),0);
+ await p.click('tbody .name >> text=Nextish');const n=puts;await p.click('dialog button[type=submit]');await p.waitForTimeout(200);assert.equal(puts,n);
+ await p.click('tbody .name >> text=Nextish');await p.click('dialog >> text="Up next"');await p.click('dialog button[type=submit]');await p.waitForTimeout(300);await ok();
+ assert.equal(byId().upNext,true);assert.equal(byId().status,'want');
+ await p.click('.next .name >> text=Nextish');assert(await p.isChecked('[name=upNext]'));await p.click('dialog >> text="Reading"');assert(await p.locator('dialog >> text="Up next"').isHidden());
+ await p.click('dialog button[type=submit]');await p.waitForTimeout(300);await ok();assert.equal(byId().upNext,false);assert.equal(byId().status,'reading');assert.equal(await p.locator('.next').count(),0);}
  // filters
  await p.evaluate(()=>dispatchEvent(new Event('online')));await ok();await p.click('#type-nonfiction');await p.waitForSelector('text=No books match');await p.click('#type-all');
  await p.click('#disconnect');assert.equal(await p.evaluate(()=>localStorage.length),0);

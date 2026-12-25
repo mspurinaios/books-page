@@ -12,9 +12,10 @@ const demo = { books: [
   b(6, 'An Orchard in Orbit', 'Yusuf Calder', 'fiction', 'want', ''),
   b(7, 'The Cartographer\'s Apology', 'Nell Abbott', 'narrative', 'want', ''),
 ] };
+demo.books[5].upNext = true;
 const html = get('index.html')
   .replace(/<meta http-equiv="Content-Security-Policy"[^>]*>\n/, '')
-  .replace('<link rel="stylesheet" href="style.css?v=4">', () => `<style>${get('style.css')}</style>`)
-  .replace('<script src="store.js?v=4"></script>', () => `<script>window.DEMO=${JSON.stringify(demo)}</script><script>${get('store.js')}</script>`)
-  .replace('<script src="app.js?v=4"></script>', () => `<script>${get('app.js')}</script>`);
+  .replace('<link rel="stylesheet" href="style.css?v=5">', () => `<style>${get('style.css')}</style>`)
+  .replace('<script src="store.js?v=5"></script>', () => `<script>window.DEMO=${JSON.stringify(demo)}</script><script>${get('store.js')}</script>`)
+  .replace('<script src="app.js?v=5"></script>', () => `<script>${get('app.js')}</script>`);
 fs.writeFileSync(process.argv[2], html);
