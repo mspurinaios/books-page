@@ -86,6 +86,11 @@ const dir=__dirname+'/',S=fs.mkdtempSync(require('os').tmpdir()+'/books-');requi
  assert.equal(byId().upNext,true);assert.equal(byId().status,'want');
  await p.click('.next .name >> text=Nextish');assert(await p.isChecked('[name=upNext]'));await p.click('dialog >> text="Reading"');assert(await p.locator('dialog >> text="Up next"').isHidden());
  await p.click('dialog button[type=submit]');await p.waitForTimeout(300);await ok();assert.equal(byId().upNext,false);assert.equal(byId().status,'reading');assert.equal(await p.locator('.next').count(),0);}
+ // series info: shown, searchable, editable
+ {file=JSON.stringify({books:[...doc().books,{id:'s',title:'Serial',author:'Q',series:'Dirk Pitt, #9',type:'fiction',status:'want',dateRead:'',private:{}}]});sha++;
+ await p.evaluate(()=>dispatchEvent(new Event('online')));await p.waitForSelector('.name >> text=Serial');await p.fill('#search','dirk');await p.click('tbody .name >> text=Serial');
+ assert.match(await p.textContent('.about'),/Series: Dirk Pitt, #9/);await p.click('dialog >> text=Book details');await p.fill('[name=series]','Dirk Pitt, #10');await p.click('dialog button[type=submit]');await p.waitForTimeout(300);await ok();
+ assert.equal(doc().books.find(b=>b.id==='s').series,'Dirk Pitt, #10');await p.fill('#search','');}
  // filters
  await p.evaluate(()=>dispatchEvent(new Event('online')));await ok();await p.click('#type-nonfiction');await p.waitForSelector('text=No books match');await p.click('#type-all');
  await p.click('#disconnect');assert.equal(await p.evaluate(()=>localStorage.length),0);

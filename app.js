@@ -85,7 +85,7 @@ function compare(a, b) {
 const fold = (s) => (s || '').normalize('NFD').replace(/\p{M}/gu, '').replace(/[’‘]/g, "'").toLowerCase();
 function matches(b) {
   const words = fold(view.q).split(/\s+/).filter(Boolean);
-  const all = fold([b.title, b.author, ...Object.values(b.private || {})].join(' '));
+  const all = fold([b.title, b.author, b.series, ...Object.values(b.private || {})].join(' '));
   return words.every((w) => all.includes(w));
 }
 
@@ -177,6 +177,7 @@ function about(b) {
   }
   label();
   return el('section', { className: 'about' },
+    line('Series', b.series),
     b.synopsis && el('h3', {}, 'Synopsis'), b.synopsis && el('p', { className: 'synopsis' }, b.synopsis),
     line('Length', b.wordCount && 'about ' + b.wordCount.toLocaleString('en-GB') + ' words'),
     b.research && el('h3', {}, "Claude's research"),
@@ -287,7 +288,7 @@ function openAdd() {
 }
 
 const TICKS = ['hallOfFame', 'upNext'];
-const PATHS = ['title', 'author', 'type', 'status', 'dateRead', 'hallOfFame', 'upNext', ...Object.keys(BOXES).map((k) => 'private.' + k)];
+const PATHS = ['title', 'author', 'series', 'type', 'status', 'dateRead', 'hallOfFame', 'upNext', ...Object.keys(BOXES).map((k) => 'private.' + k)];
 function openBook(id, newStatus) {
   const b = find(id);
   if (!b) return;
@@ -330,6 +331,7 @@ function openBook(id, newStatus) {
   el('details', { open: !b.type }, el('summary', {}, 'Book details'),
     field('Title', el('input', { name: 'title', value: start.title, required: true })),
     field('Author', el('input', { name: 'author', value: start.author })),
+    field('Series info', el('input', { name: 'series', value: start.series, autocomplete: 'off' })),
     radios('type', 'Type', TYPES, start.type),
     button('Remove this book', () => {
       if (confirm(`Remove "${b.title}" and all your notes on it?`)) { leave(); Store.change({ id, remove: true }); }
